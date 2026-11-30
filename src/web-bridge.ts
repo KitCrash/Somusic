@@ -2,7 +2,30 @@
  * Web Bridge polyfill for SoMusic Web Player
  * Connects window.bytune to the local Node backend API and browser Web APIs.
  */
+import { registerPlugin } from "@capacitor/core";
 import type { ByTuneApi } from "../electron/preload";
+
+interface SoMusicMediaNativePlugin {
+  updateMetadata(opts: { title: string; artist: string; album: string; thumb: string }): Promise<void>;
+  updatePlaybackState(opts: { playing: boolean }): Promise<void>;
+  updatePosition(opts: { position: number; duration: number }): Promise<void>;
+  addListener(
+    eventName: "mediaAction",
+    listenerFunc: (event: { action: string; seekTime?: number }) => void
+  ): Promise<{ remove: () => Promise<void> }>;
+}
+
+const SoMusicMedia = registerPlugin<SoMusicMediaNativePlugin>("SoMusicMedia");
+
+function hasCustomApiUrl(): boolean {
+  if (typeof window === "undefined") return false;
+  const custom = window.localStorage?.getItem("somusic_api_url") || (window as any).__SOMUSIC_API_URL__;
+  return Boolean(custom && typeof custom === "string" && custom.trim());
+}
+
+function isCapacitorNative(): boolean {
+  return typeof window !== "undefined" && Boolean((window as any).Capacitor?.isNativePlatform?.());
+}
 
 function getApiBase(): string {
   if (typeof window === "undefined") return "http://127.0.0.1:3001";
@@ -10,10 +33,65 @@ function getApiBase(): string {
   if (custom && typeof custom === "string" && custom.trim()) {
     return custom.trim().replace(/\/+$/, "");
   }
+  if (isCapacitorNative()) {
+    return "http://127.0.0.1:3001";
+  }
   return window.location.origin;
 }
 
-const API_BASE = getApiBase();
+let apiBase = getApiBase();
+let resolveBasePromise: Promise<string> | null = null;
+
+async function probeEndpoint(base: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${base}/api/auth/session`, {
+      signal: AbortSignal.timeout(1500),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+function resolveCapacitorApiBase(): Promise<string> {
+  if (!isCapacitorNative() || hasCustomApiUrl()) {
+    return Promise.resolve(apiBase);
+  }
+  if (!resolveBasePromise) {
+    resolveBasePromise = (async () => {
+      if (await probeEndpoint("http://127.0.0.1:3001")) {
+        apiBase = "http://127.0.0.1:3001";
+        return apiBase;
+      }
+      if (await probeEndpoint("http://10.0.2.2:3001")) {
+        apiBase = "http://10.0.2.2:3001";
+        return apiBase;
+      }
+      return apiBase;
+    })();
+  }
+  return resolveBasePromise;
+}
+
+async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  const base = await resolveCapacitorApiBase();
+  try {
+    return await fetch(`${base}${path}`, init);
+  } catch (err) {
+    if (isCapacitorNative() && !hasCustomApiUrl() && base === "http://127.0.0.1:3001") {
+      if (await probeEndpoint("http://10.0.2.2:3001")) {
+        apiBase = "http://10.0.2.2:3001";
+        resolveBasePromise = Promise.resolve(apiBase);
+        return fetch(`${apiBase}${path}`, init);
+      }
+    }
+    throw err;
+  }
+}
+
+if (isCapacitorNative()) {
+  void resolveCapacitorApiBase();
+}
 
 // PiP / Miniplayer window tracking & broadcast sync
 let pipWindowRef: Window | null = null;
@@ -75,35 +153,35 @@ export const webBridge: ByTuneApi = {
 
   // Music APIs
   search: (query: string, light = false) =>
-    fetch(`${API_BASE}/api/music/search?q=${encodeURIComponent(query)}&light=${light ? "1" : "0"}`).then((r) => r.json()),
+    apiFetch(`/api/music/search?q=${encodeURIComponent(query)}&light=${light ? "1" : "0"}`).then((r) => r.json()),
   searchPage: (query: string, filter: string) =>
-    fetch(`${API_BASE}/api/music/searchPage?q=${encodeURIComponent(query)}&filter=${encodeURIComponent(filter)}`).then((r) => r.json()),
+    apiFetch(`/api/music/searchPage?q=${encodeURIComponent(query)}&filter=${encodeURIComponent(filter)}`).then((r) => r.json()),
   searchMore: (token: string, filter: string) =>
-    fetch(`${API_BASE}/api/music/searchMore`, {
+    apiFetch(`/api/music/searchMore`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token, filter }),
     }).then((r) => r.json()),
   suggestions: (query: string) =>
-    fetch(`${API_BASE}/api/music/suggestions?q=${encodeURIComponent(query)}`).then((r) => r.json()),
-  getAlbum: (id: string) => fetch(`${API_BASE}/api/music/album?id=${encodeURIComponent(id)}`).then((r) => r.json()),
-  getArtist: (id: string) => fetch(`${API_BASE}/api/music/artist?id=${encodeURIComponent(id)}`).then((r) => r.json()),
-  getPlaylist: (id: string) => fetch(`${API_BASE}/api/music/playlist?id=${encodeURIComponent(id)}`).then((r) => r.json()),
-  getPlaylistPage: (id: string) => fetch(`${API_BASE}/api/music/playlistPage?id=${encodeURIComponent(id)}`).then((r) => r.json()),
-  getHome: () => fetch(`${API_BASE}/api/music/home`).then((r) => r.json()),
+    apiFetch(`/api/music/suggestions?q=${encodeURIComponent(query)}`).then((r) => r.json()),
+  getAlbum: (id: string) => apiFetch(`/api/music/album?id=${encodeURIComponent(id)}`).then((r) => r.json()),
+  getArtist: (id: string) => apiFetch(`/api/music/artist?id=${encodeURIComponent(id)}`).then((r) => r.json()),
+  getPlaylist: (id: string) => apiFetch(`/api/music/playlist?id=${encodeURIComponent(id)}`).then((r) => r.json()),
+  getPlaylistPage: (id: string) => apiFetch(`/api/music/playlistPage?id=${encodeURIComponent(id)}`).then((r) => r.json()),
+  getHome: () => apiFetch(`/api/music/home`).then((r) => r.json()),
   getRadio: (id: string, token?: string) =>
-    fetch(`${API_BASE}/api/music/radio?id=${encodeURIComponent(id)}${token ? `&token=${encodeURIComponent(token)}` : ""}`).then((r) => r.json()),
-  getCharts: () => fetch(`${API_BASE}/api/music/charts`).then((r) => r.json()),
-  getMoods: () => fetch(`${API_BASE}/api/music/moods`).then((r) => r.json()),
+    apiFetch(`/api/music/radio?id=${encodeURIComponent(id)}${token ? `&token=${encodeURIComponent(token)}` : ""}`).then((r) => r.json()),
+  getCharts: () => apiFetch(`/api/music/charts`).then((r) => r.json()),
+  getMoods: () => apiFetch(`/api/music/moods`).then((r) => r.json()),
   getMoodCovers: (browseId: string, params: string) =>
-    fetch(`${API_BASE}/api/music/moodCovers?browseId=${encodeURIComponent(browseId)}&params=${encodeURIComponent(params)}`).then((r) => r.json()),
+    apiFetch(`/api/music/moodCovers?browseId=${encodeURIComponent(browseId)}&params=${encodeURIComponent(params)}`).then((r) => r.json()),
   getMoodPage: (browseId: string, params: string) =>
-    fetch(`${API_BASE}/api/music/moodPage?browseId=${encodeURIComponent(browseId)}&params=${encodeURIComponent(params)}`).then((r) => r.json()),
+    apiFetch(`/api/music/moodPage?browseId=${encodeURIComponent(browseId)}&params=${encodeURIComponent(params)}`).then((r) => r.json()),
   marketInfo: () => Promise.resolve({ country: "US", source: "ip" }),
 
   // Lyrics API (POST + GET support, multi-tier fallback with word timings)
   getLyrics: (track: { id: string; title: string; artist: string; album?: string; duration?: number }) => {
-    return fetch(`${API_BASE}/api/music/lyrics`, {
+    return apiFetch(`/api/music/lyrics`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(track),
@@ -116,14 +194,14 @@ export const webBridge: ByTuneApi = {
           artist: track.artist || "",
           duration: String(track.duration || 0),
         });
-        return fetch(`${API_BASE}/api/music/lyrics?${q.toString()}`)
+        return apiFetch(`/api/music/lyrics?${q.toString()}`)
           .then((r) => r.json())
           .catch(() => null);
       });
   },
 
   enrichDurations: (ids: string[]) =>
-    fetch(`${API_BASE}/api/music/enrich`, {
+    apiFetch(`/api/music/enrich`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ids }),
@@ -132,14 +210,14 @@ export const webBridge: ByTuneApi = {
   playbackEvent: () => {},
   statsSummary: () => Promise.resolve(null as any),
 
-  getStreamUrl: (id: string, forceRotate = false, quality?: string) =>
-    Promise.resolve(
-      `${API_BASE}/api/stream?id=${encodeURIComponent(id)}${forceRotate ? `&retry=${Date.now()}` : ""}${quality ? `&quality=${quality}` : ""}`
-    ),
+  getStreamUrl: async (id: string, forceRotate = false, quality?: string) => {
+    const base = await resolveCapacitorApiBase();
+    return `${base}/api/stream?id=${encodeURIComponent(id)}${forceRotate ? `&retry=${Date.now()}` : ""}${quality ? `&quality=${quality}` : ""}`;
+  },
 
   prefetchStream: (id: string) => {
     if (!id) return;
-    void fetch(`${API_BASE}/api/stream?id=${encodeURIComponent(id)}&prefetch=1`).catch(() => {});
+    void apiFetch(`/api/stream?id=${encodeURIComponent(id)}&prefetch=1`).catch(() => {});
   },
 
   // Local library
@@ -169,7 +247,7 @@ export const webBridge: ByTuneApi = {
     return Promise.resolve();
   },
   libraryFolderStatuses: () => Promise.resolve(webLocalLibrary.folders.map((f) => ({ path: f.path, exists: true }))),
-  localTrackUrl: (id: string) => Promise.resolve(`${API_BASE}/api/stream?lid=${encodeURIComponent(id)}`),
+  localTrackUrl: async (id: string) => `${await resolveCapacitorApiBase()}/api/stream?lid=${encodeURIComponent(id)}`,
   localArtBytes: () => Promise.resolve(null as any),
   remoteArtBytes: () => Promise.resolve(null as any),
   getCanvas: () => Promise.resolve(null as any),
@@ -269,7 +347,7 @@ export const webBridge: ByTuneApi = {
   // Persistence
   readData: async (name: string) => {
     try {
-      const res = await fetch(`${API_BASE}/api/data/${encodeURIComponent(name)}`);
+      const res = await apiFetch(`/api/data/${encodeURIComponent(name)}`);
       if (res.ok) {
         const data = await res.json();
         if (data !== null) return data;
@@ -284,7 +362,7 @@ export const webBridge: ByTuneApi = {
   },
   writeData: async (name: string, data: unknown) => {
     try {
-      await fetch(`${API_BASE}/api/data/${encodeURIComponent(name)}`, {
+      await apiFetch(`/api/data/${encodeURIComponent(name)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
@@ -350,7 +428,7 @@ export const webBridge: ByTuneApi = {
             if (k !== "app" && k !== "version" && k !== "exportedAt" && v !== undefined) {
               try {
                 localStorage.setItem(k, JSON.stringify(v));
-                await fetch(`${API_BASE}/api/data/${encodeURIComponent(k)}`, {
+                await apiFetch(`/api/data/${encodeURIComponent(k)}`, {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify(v),
@@ -406,7 +484,7 @@ export const webBridge: ByTuneApi = {
 
   // Spotify Public Playlist Integration
   spotifyPublicPlaylist: (url: string) => {
-    return fetch(`${API_BASE}/api/spotify/public-playlist?url=${encodeURIComponent(url)}`).then((r) => {
+    return apiFetch(`/api/spotify/public-playlist?url=${encodeURIComponent(url)}`).then((r) => {
       if (!r.ok) throw new Error("Could not load Spotify playlist");
       return r.json();
     });
@@ -416,7 +494,7 @@ export const webBridge: ByTuneApi = {
   spotifyDisconnect: () => Promise.resolve({ connected: false } as any),
   spotifyPlaylists: () => Promise.resolve([]),
   spotifyPlaylist: (id: string) => {
-    return fetch(`${API_BASE}/api/spotify/public-playlist?id=${encodeURIComponent(id)}`).then((r) => {
+    return apiFetch(`/api/spotify/public-playlist?id=${encodeURIComponent(id)}`).then((r) => {
       if (!r.ok) throw new Error("Could not load Spotify playlist");
       return r.json();
     });
@@ -501,7 +579,14 @@ export const webBridge: ByTuneApi = {
 
   // Menu commands & Media controls
   onMenuCommand: () => () => {},
-  menuPushState: () => {},
+  menuPushState: (state) => {
+    if ("mediaSession" in navigator) {
+      navigator.mediaSession.playbackState = state.playing ? "playing" : "paused";
+    }
+    if (isCapacitorNative()) {
+      void SoMusicMedia.updatePlaybackState({ playing: state.playing }).catch(() => {});
+    }
+  },
   mediaSetMetadata: (track) => {
     if ("mediaSession" in navigator && track) {
       navigator.mediaSession.metadata = new MediaMetadata({
@@ -510,6 +595,11 @@ export const webBridge: ByTuneApi = {
         album: track.album,
         artwork: [{ src: track.thumb, sizes: "512x512", type: "image/jpeg" }],
       });
+    }
+    if (isCapacitorNative()) {
+      void SoMusicMedia.updateMetadata(
+        track ?? { title: "SoMusic", artist: "Tap to play music", album: "SoMusic", thumb: "" }
+      ).catch(() => {});
     }
   },
   mediaSetPosition: (pos, dur) => {
@@ -522,8 +612,28 @@ export const webBridge: ByTuneApi = {
         });
       } catch {}
     }
+    if (isCapacitorNative() && Number.isFinite(dur) && dur > 0) {
+      void SoMusicMedia.updatePosition({
+        position: Math.min(Math.max(0, pos), dur),
+        duration: dur,
+      }).catch(() => {});
+    }
   },
-  onMediaAction: () => () => {},
+  onMediaAction: (cb) => {
+    if (!isCapacitorNative()) return () => {};
+    let removed = false;
+    let handle: { remove: () => Promise<void> } | null = null;
+    void SoMusicMedia.addListener("mediaAction", cb as (event: { action: string; seekTime?: number }) => void)
+      .then((h) => {
+        if (removed) void h.remove().catch(() => {});
+        else handle = h;
+      })
+      .catch(() => {});
+    return () => {
+      removed = true;
+      if (handle) void handle.remove().catch(() => {});
+    };
+  },
 
   // Files, Folders & Downloads
   takeOpenedFiles: () => Promise.resolve([]),
@@ -564,8 +674,7 @@ export const webBridge: ByTuneApi = {
       emitDownloadEvent({ event: "queued", id: track.id, track });
       emitDownloadProgress({ id: track.id, progress: 0.1 });
 
-      const streamUrl = `${API_BASE}/api/stream?id=${encodeURIComponent(track.id)}`;
-      const res = await fetch(streamUrl);
+      const res = await apiFetch(`/api/stream?id=${encodeURIComponent(track.id)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
       const contentLength = Number(res.headers.get("content-length")) || 0;

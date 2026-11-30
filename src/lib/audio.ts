@@ -1197,7 +1197,7 @@ export function initAudioEngine(): void {
       }
       const cur = usePlayer.getState().queue[usePlayer.getState().index];
       if (!cur || loadedId !== cur.id) return;
-      handleFailure(cur);
+      handleFailure(cur, undefined, loadSeq);
     });
     e.addEventListener("ended", () => {
       if (i !== mainIdx) return;
@@ -1280,12 +1280,12 @@ export function initAudioEngine(): void {
           const stand = standbyEl();
           if (stand.src) void stand.play().catch(() => undefined);
         }
-        if (loadedId === cur?.id && el().src) {
+        if (loadedId === cur?.id && el().src && !el().error) {
           el().play().catch((err: unknown) => {
             // An aborted play() is a pause() or src change winning the race —
             // not a failure (see isAbortError).
             if (isAbortError(err)) return;
-            handleFailure(cur, err);
+            handleFailure(cur, err, loadSeq);
           });
           // Spotify-style resume: the sound glides back in. Mid-crossfade the
           // blend owns the volumes — leave it alone.
@@ -1457,6 +1457,7 @@ async function loadTrack(track: Track | null, autoplay: boolean): Promise<void> 
 /** Bumped by every load. A load whose source resolves after a newer one began leaves the deck to it:
  *  both setting the src lost the resume point (play pressed while the launch load resolved). */
 let loadSeq = 0;
+let failedLoadSeq = -1;
 
 async function loadUrl(track: Track, autoplay: boolean, forceRotate: boolean): Promise<void> {
   if (!elements) return;
@@ -1542,11 +1543,13 @@ async function loadUrl(track: Track, autoplay: boolean, forceRotate: boolean): P
   } catch (err) {
     const cur = usePlayer.getState().queue[usePlayer.getState().index];
     if (cur?.id !== track.id || seq !== loadSeq) return;
-    handleFailure(track, err);
+    handleFailure(track, err, seq);
   }
 }
 
-function handleFailure(track: Track, err?: unknown): void {
+function handleFailure(track: Track, err?: unknown, seq = loadSeq): void {
+  if (seq === failedLoadSeq) return;
+  failedLoadSeq = seq;
   const state = usePlayer.getState();
   if (state.queue[state.index]?.id !== track.id) return;
   usePlayer.setState({ buffering: false });
@@ -1616,8 +1619,10 @@ function handleFailure(track: Track, err?: unknown): void {
 let lastPositionState = 0;
 
 function updateMediaSession(track: Track | null): void {
+  lastPositionState = -1;
+  const thumb = track ? upgradeArtwork(track.thumb) : "";
   window.bytune?.mediaSetMetadata(
-    track ? { title: track.title, artist: track.artist, album: track.album || "ByTune", thumb: track.thumb } : null
+    track ? { title: track.title, artist: track.artist, album: track.album || "SoMusic", thumb } : null
   );
   if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
   if (!track) {
@@ -1628,9 +1633,9 @@ function updateMediaSession(track: Track | null): void {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.title,
       artist: track.artist,
-      album: track.album || "ByTune",
+      album: track.album || "SoMusic",
       artwork: [96, 192, 512].map((size) => ({
-        src: upgradeArtwork(track.thumb),
+        src: thumb,
         sizes: `${size}x${size}`,
         type: "image/jpeg",
       })),
@@ -1641,13 +1646,14 @@ function updateMediaSession(track: Track | null): void {
 }
 
 function syncPositionState(): void {
-  if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+  if (!elements) return;
   const a = el();
   if (!a || !Number.isFinite(a.duration) || a.duration <= 0) return;
-  // Throttle: SMTC only needs coarse updates.
+  // Throttle: SMTC and Android MediaSession only need coarse updates.
   if (Math.abs(a.currentTime - lastPositionState) < 0.75) return;
   lastPositionState = a.currentTime;
   window.bytune?.mediaSetPosition(Math.min(a.currentTime, a.duration), a.duration);
+  if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
   try {
     navigator.mediaSession.setPositionState({
       duration: a.duration,
@@ -1660,11 +1666,11 @@ function syncPositionState(): void {
 }
 
 function setupMediaSession(): void {
-  if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
-  const ms = navigator.mediaSession;
+  const ms = typeof navigator !== "undefined" && "mediaSession" in navigator ? navigator.mediaSession : null;
   const actions = new Map<string, MediaSessionActionHandler>();
   const set = (name: MediaSessionAction, fn: MediaSessionActionHandler): void => {
     actions.set(name, fn);
+    if (!ms) return;
     try {
       ms.setActionHandler(name, fn);
     } catch {
@@ -1718,9 +1724,22 @@ function setupMediaSession(): void {
   });
   // Windows: the flyout and media keys talk to ByTune's own session
   // (electron/media-controls.ts) and land on these same handlers.
-  window.bytune?.onMediaAction((a) =>
-    actions.get(a.action)?.({ action: a.action, seekTime: a.seekTime } as MediaSessionActionDetails)
-  );
+  // On Capacitor Android, notification/widget controls deliver explicit play/pause
+  // and dedicated prev/next buttons, so apply play/pause immediately without
+  // the 500ms Windows headset double-press delay.
+  window.bytune?.onMediaAction((a) => {
+    if ((a.action === "play" || a.action === "pause") && (window as any).Capacitor?.isNativePlatform?.()) {
+      tap.cancelPending();
+      const s = usePlayer.getState();
+      if (!s.queue.length) {
+        window.bytune?.menuPushState({ playing: false, shuffle: s.shuffle, repeat: s.repeat });
+      } else {
+        s.setPlaying(a.action === "play");
+      }
+      return;
+    }
+    actions.get(a.action)?.({ action: a.action, seekTime: a.seekTime } as MediaSessionActionDetails);
+  });
   window.setInterval(syncPositionState, 1000);
 }
 
