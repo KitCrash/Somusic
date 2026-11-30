@@ -146,8 +146,16 @@ export function TrackColumns({ items }: { items: TrackItem[] }) {
 export function MixCard({ item }: { item: MixItem }) {
   const [c1, c2] = pastelFor(item.id);
   return (
-    <button
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => void playSource(item.source)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          void playSource(item.source);
+        }
+      }}
       {...tintHoverHandlers(item.thumb ?? null)}
       className={CARD}
       aria-label={`Play ${item.name}`}
@@ -171,15 +179,23 @@ export function MixCard({ item }: { item: MixItem }) {
         <FitText lines={2} text={item.name} className={CARD_TITLE} />
         <FitText text={item.caption} className={CARD_SUB} />
       </div>
-    </button>
+    </div>
   );
 }
 
 export function RadioCard({ item }: { item: RadioItem }) {
   const [c1, c2] = pastelFor(item.id);
   return (
-    <button
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => void playSource(item.source)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          void playSource(item.source);
+        }
+      }}
       {...tintHoverHandlers(item.thumb ?? null)}
       className={CARD}
       aria-label={`Play the ${item.name} radio`}
@@ -204,7 +220,7 @@ export function RadioCard({ item }: { item: RadioItem }) {
       <div className="mt-2.5">
         <FitText text={item.caption} className={CARD_SUB} />
       </div>
-    </button>
+    </div>
   );
 }
 

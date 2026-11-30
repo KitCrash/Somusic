@@ -348,26 +348,38 @@ async function handleStream(req, res, url) {
   try {
     const retry = url.searchParams.has("retry");
     let streamInfo = await music.resolveStream(trackId, retry);
-    const headers = {};
-    const CHUNK_SIZE = 1024 * 1024; // 1MB chunks to avoid YouTube 403 on open-ended/full requests
-    if (range) {
-      const m = /^bytes=(\d+)-(\d*)$/.exec(range.trim());
-      if (m && !m[2]) {
-        const start = parseInt(m[1], 10);
-        headers.Range = `bytes=${start}-${start + CHUNK_SIZE - 1}`;
-      } else {
-        headers.Range = range;
-      }
-    } else {
-      headers.Range = `bytes=0-${CHUNK_SIZE - 1}`;
-    }
-    if (req.headers["accept-encoding"]) headers["Accept-Encoding"] = req.headers["accept-encoding"];
+    const headers = { "User-Agent": UA };
+    if (range) headers.Range = range;
 
-    let upstream = await fetch(streamInfo.url, { headers });
-    if (upstream.status === 403) {
-      console.warn(`[somusic] 403 for ${trackId}, retrying...`);
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(new Error("upstream timed out")), 20000);
+    let upstream;
+    try {
+      upstream = await fetch(streamInfo.url, { headers, signal: ctl.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (upstream.status === 403 && trackId) {
+      console.warn(`[somusic] 403 for ${trackId}, retrying with fresh resolution...`);
       streamInfo = await music.resolveStream(trackId, true);
-      upstream = await fetch(streamInfo.url, { headers });
+      const ctl2 = new AbortController();
+      const timer2 = setTimeout(() => ctl2.abort(new Error("upstream timed out")), 20000);
+      try {
+        upstream = await fetch(streamInfo.url, { headers, signal: ctl2.signal });
+      } finally {
+        clearTimeout(timer2);
+      }
+    }
+
+    if (!upstream.ok || !upstream.body) {
+      console.warn(`[somusic] upstream HTTP ${upstream.status} for ${trackId}`);
+      res.writeHead(upstream.status === 403 ? 404 : upstream.status, {
+        "Access-Control-Allow-Origin": "*",
+        "Cache-Control": "no-store",
+      });
+      res.end();
+      return;
     }
 
     const resHeaders = {
@@ -389,7 +401,18 @@ async function handleStream(req, res, url) {
     while (true) {
       const { done, value } = await reader.read();
       if (done || res.writableEnded || res.destroyed) break;
-      res.write(value);
+      if (value && value.length > 0 && !res.write(value)) {
+        await new Promise((resolve) => {
+          const settle = () => {
+            res.off("drain", settle);
+            res.off("close", settle);
+            resolve();
+          };
+          res.once("drain", settle);
+          res.once("close", settle);
+        });
+        if (res.destroyed) break;
+      }
     }
     if (!res.writableEnded && !res.destroyed) {
       res.end();
