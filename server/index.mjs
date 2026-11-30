@@ -127,35 +127,7 @@ async function fetchLyricsMultiTier(track, DATA_DIR) {
     } catch {}
   }
 
-  // Tier 1: Native getLyrics
-  if (id) {
-    try {
-      const native = await music.getLyrics({ id, title: cleanTitle, artist: cleanArtist, album, duration });
-      if (native && (native.synced?.length || native.plain)) {
-        if (native.synced && !native.wordSynced) {
-          for (const line of native.synced) {
-            if (!line.words && line.text) {
-              const words = line.text.split(/\s+/).filter(Boolean);
-              const end = line.end || line.time + 4;
-              const dur = end - line.time;
-              line.words = words.map((w, i) => ({
-                text: w,
-                start: line.time + (dur * i) / words.length,
-                end: line.time + (dur * (i + 1)) / words.length,
-              }));
-            }
-          }
-          native.wordSynced = true;
-        }
-        try { fs.writeFileSync(cachePath, JSON.stringify(native), "utf8"); } catch {}
-        return native;
-      }
-    } catch (e) {
-      console.warn("[lyrics] native getLyrics error:", e.message);
-    }
-  }
-
-  // Tier 2: LRCLIB exact get
+  // Tier 1: Fast LRCLIB exact get (timeout 2s)
   try {
     const params = new URLSearchParams({
       track_name: cleanTitle,
@@ -166,6 +138,7 @@ async function fetchLyricsMultiTier(track, DATA_DIR) {
 
     const r = await fetch(`https://lrclib.net/api/get?${params.toString()}`, {
       headers: { "User-Agent": "SoMusic Web Player (github.com/KitCrash/somusic)" },
+      signal: AbortSignal.timeout(2000),
     });
     if (r.ok) {
       const data = await r.json();
@@ -183,15 +156,14 @@ async function fetchLyricsMultiTier(track, DATA_DIR) {
         return res;
       }
     }
-  } catch (e) {
-    console.warn("[lyrics] LRCLIB get error:", e.message);
-  }
+  } catch (e) {}
 
-  // Tier 3: LRCLIB fuzzy search
+  // Tier 2: Fast LRCLIB fuzzy search (timeout 2s)
   try {
     const searchUrl = `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanTitle} ${cleanArtist}`)}`;
     const r = await fetch(searchUrl, {
       headers: { "User-Agent": "SoMusic Web Player (github.com/KitCrash/somusic)" },
+      signal: AbortSignal.timeout(2000),
     });
     if (r.ok) {
       const list = await r.json();
@@ -207,11 +179,9 @@ async function fetchLyricsMultiTier(track, DATA_DIR) {
         }
       }
     }
-  } catch (e) {
-    console.warn("[lyrics] LRCLIB search error:", e.message);
-  }
+  } catch (e) {}
 
-  // Tier 4: YouTube transcript captions
+  // Tier 3: YouTube transcript captions
   if (id && !id.startsWith("local:")) {
     try {
       const yt = await music.getYT();
@@ -247,7 +217,35 @@ async function fetchLyricsMultiTier(track, DATA_DIR) {
           return res;
         }
       }
-    } catch {}
+    } catch (e) {}
+  }
+
+  // Tier 4: Native getLyrics with 2s timeout fallback
+  if (id) {
+    try {
+      const nativePromise = music.getLyrics({ id, title: cleanTitle, artist: cleanArtist, album, duration });
+      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 2000));
+      const native = await Promise.race([nativePromise, timeoutPromise]);
+      if (native && (native.synced?.length || native.plain)) {
+        if (native.synced && !native.wordSynced) {
+          for (const line of native.synced) {
+            if (!line.words && line.text) {
+              const words = line.text.split(/\s+/).filter(Boolean);
+              const end = line.end || line.time + 4;
+              const dur = end - line.time;
+              line.words = words.map((w, i) => ({
+                text: w,
+                start: line.time + (dur * i) / words.length,
+                end: line.time + (dur * (i + 1)) / words.length,
+              }));
+            }
+          }
+          native.wordSynced = true;
+        }
+        try { fs.writeFileSync(cachePath, JSON.stringify(native), "utf8"); } catch {}
+        return native;
+      }
+    } catch (e) {}
   }
 
   return { synced: null, plain: null };
@@ -350,8 +348,20 @@ async function handleStream(req, res, url) {
   try {
     const retry = url.searchParams.has("retry");
     let streamInfo = await music.resolveStream(trackId, retry);
-    const headers = { "User-Agent": UA };
-    if (range) headers.Range = range;
+    const headers = {};
+    const CHUNK_SIZE = 1024 * 1024; // 1MB chunks to avoid YouTube 403 on open-ended/full requests
+    if (range) {
+      const m = /^bytes=(\d+)-(\d*)$/.exec(range.trim());
+      if (m && !m[2]) {
+        const start = parseInt(m[1], 10);
+        headers.Range = `bytes=${start}-${start + CHUNK_SIZE - 1}`;
+      } else {
+        headers.Range = range;
+      }
+    } else {
+      headers.Range = `bytes=0-${CHUNK_SIZE - 1}`;
+    }
+    if (req.headers["accept-encoding"]) headers["Accept-Encoding"] = req.headers["accept-encoding"];
 
     let upstream = await fetch(streamInfo.url, { headers });
     if (upstream.status === 403) {
@@ -378,10 +388,12 @@ async function handleStream(req, res, url) {
 
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done || res.writableEnded || res.destroyed) break;
       res.write(value);
     }
-    res.end();
+    if (!res.writableEnded && !res.destroyed) {
+      res.end();
+    }
   } catch (err) {
     console.error(`[somusic] Stream proxy error for ${trackId}:`, err);
     if (!res.headersSent) {

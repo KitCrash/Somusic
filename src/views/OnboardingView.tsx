@@ -4,9 +4,9 @@
  * in this computer's app-data folder and survives an uninstall). It also asks a reinstalled guest
  * whether to carry on, and asks a fresh Google account for a username, once.
  *
- * Composition: ByTune's own look, a page lit by the music. On the right, a drum of covers in 3D
+ * Composition: SoMusic's own look, a page lit by the music. On the right, a drum of covers in 3D
  * (components/CoverDrum) that turns and can be spun or rolled; the cover in focus lights the page.
- * On the left, on the dark side, the brand and one step at a time. The first step says what ByTune
+ * On the left, on the dark side, the brand and one step at a time. The first step says what SoMusic
  * is and lists the ways in, each saying what it means and lighting up with the cover in focus as
  * the pointer reaches it. A step swaps in place (keyed, direction-aware) and turns the drum a notch.
  *
@@ -31,7 +31,7 @@ import {
   USERNAME_MIN,
   type UsernameAvailability,
 } from "../lib/account-validators";
-import brandLogo from "../assets/brand/somusic-logo.svg";
+import brandLogo from "../assets/brand/app-logo.png";
 import brandText from "../assets/brand/somusic-Text.svg";
 
 type Screen = "choose" | "signup" | "signin" | "resume" | "restoring" | "pickusername" | "guestname";
@@ -445,7 +445,7 @@ function UsernamePasswordForm({
         </button>
       </div>
       <p className="ob-switch">
-        {signup ? "Already have an account? " : "New to ByTune? "}
+        {signup ? "Already have an account? " : "New to SoMusic? "}
         <button type="button" onClick={() => navigate(signup ? "signin" : "signup")} className="ob-link" disabled={busy}>
           {signup ? "Sign in" : "Create an account"}
         </button>
@@ -474,7 +474,7 @@ function Way({
   icon: ReactNode;
   title: string;
   note: string;
-  /** The way ByTune suggests: its tile is the one white thing in the list. */
+  /** The way SoMusic suggests: its tile is the one white thing in the list. */
   main?: boolean;
   /** This way is under way: it stays bright while the others wait. */
   busy?: boolean;
@@ -574,7 +574,7 @@ function ChooseContent({
         <Way
           icon={<KeyRound className={icon} />}
           title="Sign in"
-          note="With your ByTune username and password"
+          note="With your SoMusic username and password"
           onClick={() => onPick("signin")}
           disabled={off}
         />
@@ -623,7 +623,7 @@ function GuestNameContent({ onBack }: { onBack: () => void }) {
     >
       <BackLink onClick={onBack} disabled={busy !== "none"} />
       <Title lede="Everything stays on this computer. It isn't backed up.">What should we call you?</Title>
-      <DisplayNameField value={name} onChange={setName} hint="Shown around ByTune" autoFocus disabled={busy !== "none"} />
+      <DisplayNameField value={name} onChange={setName} hint="Shown around SoMusic" autoFocus disabled={busy !== "none"} />
       <ErrorNote msg={error} />
       <div className="ob-actions">
         <button type="submit" disabled={busy !== "none" || !!problem} className={btnPrimary}>
@@ -832,8 +832,8 @@ export function Onboarding({ initial }: { initial: Screen }) {
       <div className="ob-scroll">
         <div className="ob-side">
           <h1 className="ob-brand" data-intro-target>
-            <img src={brandLogo} alt="" aria-hidden className="ob-brand-mark" />
-            <img src={brandText} alt="ByTune" className="ob-brand-word" />
+            <img src={brandLogo} alt="" aria-hidden className="ob-brand-mark h-12 w-12 rounded-xl object-cover shadow-md" />
+            <img src={brandText} alt="SoMusic" className="ob-brand-word" />
           </h1>
           <main className="ob-column">
             <div

@@ -129,15 +129,13 @@ function openedFiles() {
 
 // electron/audio-format.ts
 async function formatUrl(format, yt) {
-  if (typeof format?.url === "string" && format.url) return format.url;
   try {
     if (typeof format?.decipher === "function" && yt?.session?.player) {
       const out = await format.decipher(yt.session.player);
       if (typeof out === "string" && out) return out;
-      if (typeof format?.url === "string" && format.url) return format.url;
     }
-  } catch {
-  }
+  } catch {}
+  if (typeof format?.url === "string" && format.url) return format.url;
   return null;
 }
 var AUDIO_ITAG_RANK = {
@@ -3608,7 +3606,7 @@ function parseRadioPage(response, seedId) {
 
 // electron/music-service.ts
 var UA3 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-var STREAM_CLIENTS = ["VISIONOS", "IOS", "ANDROID_VR", "WEB", "YTMUSIC", "ANDROID", "TV"];
+var STREAM_CLIENTS = ["ANDROID_VR", "IOS", "WEB", "YTMUSIC", "ANDROID"];
 var PIPED_INSTANCES = [
   "https://pipedapi.kavin.rocks",
   "https://pipedapi.adminforge.de",
@@ -4300,23 +4298,13 @@ async function enrichDurations(ids) {
 }
 async function probeUrl(url) {
   try {
-    const res = await fetch(url, { headers: { "User-Agent": UA3, Range: "bytes=0-" }, signal: AbortSignal.timeout(1e4) });
-    if (res.status !== 206 && res.status !== 200) {
-      try {
-        await res.arrayBuffer();
-      } catch {
-      }
-      return false;
-    }
-    let got = 0;
-    try {
-      const reader = res.body.getReader();
-      const { value } = await reader.read();
-      got = value?.length ?? 0;
-      await reader.cancel().catch(() => void 0);
-    } catch {
-    }
-    return got > 0;
+    const res = await fetch(url, { headers: { Range: "bytes=0-100" }, signal: AbortSignal.timeout(6000) });
+    if (res.status !== 206 && res.status !== 200) return false;
+    const reader = res.body?.getReader();
+    if (!reader) return true;
+    const { value } = await reader.read();
+    await reader.cancel().catch(() => void 0);
+    return (value?.length ?? 0) > 0;
   } catch {
     return false;
   }

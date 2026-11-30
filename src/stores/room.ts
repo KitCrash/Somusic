@@ -8,7 +8,7 @@ import type { RoomView } from "../types";
 
 export const useRoom = create<{ view: RoomView; busy: boolean }>(() => ({ view: { state: null, me: null, offsetMs: 0 }, busy: false }));
 
-export const inRoom = (): boolean => useRoom.getState().view.state !== null;
+export const inRoom = (): boolean => Boolean(useRoom.getState().view?.state);
 
 /**
  * Why this computer stopped on its own while a room plays on: until the listener presses play (the

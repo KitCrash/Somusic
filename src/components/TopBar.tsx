@@ -44,7 +44,7 @@ import { FitText } from "./FitText";
 import { useMenuLight } from "./ContextMenu";
 import { StreakChip } from "./Streak";
 import { useUpdates } from "../lib/updates";
-import brandLogo from "../assets/brand/somusic-logo.svg";
+import brandLogo from "../assets/brand/app-logo.png";
 import brandText from "../assets/brand/somusic-Text.svg";
 
 /** Brand mark + wordmark composed inline so the spacing follows the bar height.
@@ -54,12 +54,11 @@ import brandText from "../assets/brand/somusic-Text.svg";
     packaged app — a string like "/brand/x.svg" only works on the dev server. */
 function BrandHeader() {
   return (
-    <div className="flex items-center gap-2" data-intro-target>
+    <div className="flex items-center gap-2.5" data-intro-target>
       <img
         src={brandLogo}
-        alt=""
-        aria-hidden
-        className="h-7 w-auto block"
+        alt="SoMusic Logo"
+        className="h-8 w-8 rounded-lg object-cover shadow-sm block"
       />
       <img
         src={brandText}
@@ -71,7 +70,7 @@ function BrandHeader() {
 }
 
 /**
- * A newer ByTune: Update (downloads it on Windows, opens the download page on a Mac), its progress,
+ * A newer SoMusic: Update (downloads it on Windows, opens the download page on a Mac), its progress,
  * then Restart to update. Only there while there's one; a failed download sends you to Settings › About.
  */
 function UpdateChip() {
@@ -88,8 +87,8 @@ function UpdateChip() {
   return (
     <button
       onClick={act}
-      title={ready ? `Restart ByTune to install version ${u.version}` : `ByTune ${u.version} is available`}
-      aria-label={ready ? `Restart to install ByTune ${u.version}` : `${label}: ByTune ${u.version}`}
+      title={ready ? `Restart SoMusic to install version ${u.version}` : `SoMusic ${u.version} is available`}
+      aria-label={ready ? `Restart to install SoMusic ${u.version}` : `${label}: SoMusic ${u.version}`}
       className="update-chip"
     >
       {ready ? <RotateCw className="w-4 h-4" strokeWidth={2.5} /> : <ArrowDownToLine className="w-4 h-4" strokeWidth={2.5} />}

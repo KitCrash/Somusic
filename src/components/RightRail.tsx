@@ -164,7 +164,7 @@ export function QueuePanel({ onClose }: { onClose: () => void }) {
   const autoplay = useSettings((s) => s.autoplay);
   const setAutoplay = useSettings((s) => s.setAutoplay);
   /** In a room the queue is everyone's, and AutoPlay sits out. */
-  const inRoom = useRoom((s) => s.view.state !== null);
+  const inRoom = useRoom((s) => Boolean(s.view?.state));
   const { seedTitle, loading } = useAutoplayInfo();
   const liked = useLibrary((s) => s.liked);
   const toggleLike = useLibrary((s) => s.toggleLike);

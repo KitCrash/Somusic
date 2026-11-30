@@ -1,12 +1,12 @@
 /**
- * Settings: how ByTune plays, sounds and keeps your library.
+ * Settings: how SoMusic plays, sounds and keeps your library.
  *
  * Composition: a rail of categories on the left, where the sidebar's open-row light marks the one
  * you're in and slides as you move; one category at a time on the right, its title and one line,
  * then groups of rows in quiet cards. A row is a glyph tile, the setting and what it does, and its
  * control: a switch, a picker, buttons, or under the text a slider or a choice whose thumb slides.
  * Searching shows every category's matches at once. The colour comes from the music, as everywhere
- * in ByTune: the page sits over the playing song's glow, the account card is made of your own
+ * in SoMusic: the page sits over the playing song's glow, the account card is made of your own
  * covers, and the equalizer draws its curve live. Styles: index.css, "settings".
  *
  * The category lives in the view's param, swapped in place (useUI.replaceView): Back and the profile
@@ -84,8 +84,8 @@ import { avatarFor } from "../lib/avatar";
 import { wallCovers } from "../lib/collection";
 import { upgradeArtwork } from "../lib/artwork";
 import { EQ_RANGE, eqY } from "../lib/eqScale";
-import brandLogo from "../assets/brand/bytune-logo.svg";
-import brandText from "../assets/brand/bytune-Text.svg";
+import brandLogo from "../assets/brand/app-logo.png";
+import brandText from "../assets/brand/somusic-Text.svg";
 
 type Glyph = React.ComponentType<{ className?: string }>;
 
@@ -99,7 +99,7 @@ const CATEGORIES = [
   { id: "display", label: "Display", icon: Palette, lede: "Motion, glass and how covers show" },
   { id: "library", label: "Library", icon: Library, lede: "Your music folders and downloads" },
   { id: "data", label: "Your data", icon: Database, lede: "Your listening, your backups and a fresh start" },
-  { id: "about", label: "About", icon: Info, lede: "The version you're running and where ByTune lives" },
+  { id: "about", label: "About", icon: Info, lede: "The version you're running and where SoMusic lives" },
 ] as const;
 type CategoryId = (typeof CATEGORIES)[number]["id"];
 
@@ -419,7 +419,7 @@ const keepMenu = (e: React.PointerEvent): void => e.stopPropagation();
 type SyncState = "idle" | "syncing" | "pending" | "error";
 
 /**
- * ByTune account: the cloud layer above the YouTube cookie. Guests keep everything local; signed-in
+ * SoMusic account: the cloud layer above the YouTube cookie. Guests keep everything local; signed-in
  * users get automatic cloud backup of library, playlists, history and settings. Backups always run on
  * top of the local copy: restoring never deletes anything without writing a local backup first
  * (userData/data/backups).
@@ -470,7 +470,7 @@ function AccountPane() {
 
   const signOutWithConfirm = (): void => {
     openDialog({
-      title: "Sign out of ByTune?",
+      title: "Sign out of SoMusic?",
       body: "Your account data is safely backed up to the cloud. You can sign in again any time to restore it.",
       confirmLabel: "Sign out",
       cancelLabel: "Cancel",
@@ -500,8 +500,8 @@ function AccountPane() {
       title: session.displayName ? "Change display name" : "Add a display name",
       body:
         session.mode === "account"
-          ? "What people see in rooms and around ByTune. Up to 30 characters."
-          : "Shown around ByTune on this PC. Up to 30 characters.",
+          ? "What people see in rooms and around SoMusic. Up to 30 characters."
+          : "Shown around SoMusic on this device. Up to 30 characters.",
       initialValue: session.displayName ?? "",
       placeholder: "Display name",
       confirmLabel: "Save",
@@ -697,7 +697,7 @@ function ConnectedServices() {
   return (
     <Group
       title="Connected services"
-      note="Connecting signs in to Spotify in a window of its own. ByTune keeps that session on this computer for this ByTune account, encrypted, and never uploads it. It reads your playlists the way Spotify's web player does, which isn't an official Spotify feature: it may stop working, and it isn't allowed by Spotify's terms. Songs are found on YouTube Music to play."
+      note="Connecting signs in to Spotify in a window of its own. SoMusic keeps that session on this device for this SoMusic account, encrypted, and never uploads it. It reads your playlists the way Spotify's web player does, which isn't an official Spotify feature: it may stop working, and it isn't allowed by Spotify's terms. Songs are found on YouTube Music to play."
     >
       <Row
         icon={SpotifyIcon}
@@ -807,7 +807,7 @@ function PlaybackPane() {
           />
         </Row>
       </Group>
-      {/* Windows only: macOS always keeps ByTune running (and playing) with the window closed, and the Dock brings it back. */}
+      {/* Windows only: macOS always keeps SoMusic running (and playing) with the window closed, and the Dock brings it back. */}
       {isWindows && (
         <Group title="Background">
           <Row
@@ -829,7 +829,7 @@ function SoundPane() {
   return (
     <>
       <Group title="Streaming">
-        <Row icon={Wifi} title="Streaming quality" note="The highest quality ByTune streams">
+        <Row icon={Wifi} title="Streaming quality" note="The highest quality SoMusic streams">
           <Choice
             label="Streaming quality"
             value={s.streamingQuality}
@@ -1323,7 +1323,7 @@ function LibraryPane() {
         <Row
           icon={FolderDown}
           title="Download folder"
-          note={s.downloadDir ?? "Default: your system Downloads folder / ByTune"}
+          note={s.downloadDir ?? "Default: your system Downloads folder / SoMusic"}
           control={<ChevronRight className="st-go" />}
           onClick={() => void browse()}
         />
@@ -1339,8 +1339,8 @@ function LibraryPane() {
         <Row
           icon={FileMusic}
           title="Export compatible downloads"
-          note="Also save them into your Music library (Music/ByTune), so other players can use the files. Otherwise downloads stay in the folder above"
-          badge={s.exportDownloads ? "Music/ByTune" : undefined}
+          note="Also save them into your Music library (Music/SoMusic), so other players can use the files. Otherwise downloads stay in the folder above"
+          badge={s.exportDownloads ? "Music/SoMusic" : undefined}
           toggle={{ checked: s.exportDownloads, onChange: s.setExportDownloads }}
         />
       </Group>
@@ -1400,7 +1400,7 @@ function DataPane() {
     }
     openDialog({
       title: "Reset local data?",
-      body: "Your local ByTune data will be removed from this device. Your account and cloud backup won't be deleted. Sign in again and everything restores. Downloaded audio files are not touched.",
+      body: "Your local SoMusic data will be removed from this device. Your account and cloud backup won't be deleted. Sign in again and everything restores. Downloaded audio files are not touched.",
       confirmLabel: "Reset local data",
       danger: true,
       onConfirm: () => void resetAppData(),
@@ -1494,7 +1494,7 @@ function UpdatesGroup() {
     status === "checking"
       ? { title: "Checking for updates…", note: `You have version ${current}`, control: <Button disabled onClick={() => undefined}>Check for updates</Button> }
       : status === "current"
-        ? { title: "ByTune is up to date", note: `Version ${current} is the newest`, control: check }
+        ? { title: "SoMusic is up to date", note: `Version ${current} is the newest`, control: check }
         : status === "available"
           ? {
               title: `Version ${version} is available`,
@@ -1506,7 +1506,7 @@ function UpdatesGroup() {
             : status === "ready"
               ? {
                   title: `Version ${version} is ready`,
-                  note: "Restart ByTune to finish updating",
+                  note: "Restart SoMusic to finish updating",
                   control: <Button kind="primary" onClick={() => void window.bytune?.restartToUpdate()}>Restart to update</Button>,
                 }
               : status === "error"
@@ -1532,8 +1532,8 @@ function AboutPane() {
       <section data-setting-group className="st-group">
         {/* The brand's stacked lockup, then the version and the licence, centred. */}
         <div data-setting-row className="st-about">
-          <img src={brandLogo} alt="" aria-hidden className="st-about-mark" />
-          <img src={brandText} alt="ByTune" className="st-about-word" />
+          <img src={brandLogo} alt="" aria-hidden className="st-about-mark h-16 w-16 rounded-2xl object-cover shadow-lg mx-auto mb-3 block" />
+          <img src={brandText} alt="SoMusic" className="st-about-word" />
           <p className="st-about-version">Version {versions?.app ?? "1.0.0"}</p>
           <p className="st-about-meta">Free and open source under GPL-3.0</p>
         </div>
@@ -1542,8 +1542,8 @@ function AboutPane() {
       <Group title="Links">
         <Row
           icon={Globe}
-          title="ByTune website"
-          note="bytune.space: downloads, news and help"
+          title="SoMusic website"
+          note="SoMusic: downloads, news and help"
           control={<ExternalLink className="st-go" />}
           onClick={() => window.open("https://bytune.space", "_blank", "noopener")}
         />
